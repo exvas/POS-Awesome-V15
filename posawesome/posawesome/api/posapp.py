@@ -251,6 +251,10 @@ def get_items(
                 item_prices.setdefault(d.item_code, {})
                 item_prices[d.item_code][d.get("uom") or "None"] = d
 
+            # Fetch all barcodes in one query instead of one query per item
+            # (one query per item took >2 minutes with ~27k items).
+            barcodes_by_item = _get_barcodes_by_item(items)
+
             for item in items_data:
                 item_code = item.item_code
                 item_price = {}
@@ -260,11 +264,7 @@ def get_items(
                         or item_prices.get(item_code).get("None")
                         or {}
                     )
-                item_barcode = frappe.get_all(
-                    "Item Barcode",
-                    filters={"parent": item_code},
-                    fields=["barcode", "posa_uom"],
-                )
+                item_barcode = barcodes_by_item.get(item_code, [])
                 batch_no_data = []
                 if search_batch_no:
                     batch_list = get_batch_qty(warehouse=warehouse, item_code=item_code)
@@ -340,6 +340,36 @@ def get_items(
         return __get_items(pos_profile, price_list, item_group, search_value, customer)
     else:
         return _get_items(pos_profile, price_list, item_group, search_value, customer)
+
+
+def _get_barcodes_by_item(item_codes):
+    """Return {item_code: [{"barcode", "posa_uom"}, ...]} using one query.
+
+    Small lists filter by parent; large lists (full item load) read every
+    Item barcode row and keep the wanted ones, avoiding a huge IN clause.
+    """
+    result = {}
+    if not item_codes:
+        return result
+    filters = {"parenttype": "Item"}
+    wanted = None
+    if len(item_codes) <= 1000:
+        filters["parent"] = ["in", item_codes]
+    else:
+        wanted = set(item_codes)
+    rows = frappe.get_all(
+        "Item Barcode",
+        filters=filters,
+        fields=["parent", "barcode", "posa_uom"],
+        order_by="parent asc, idx asc",
+    )
+    for row in rows:
+        if wanted is not None and row.parent not in wanted:
+            continue
+        result.setdefault(row.parent, []).append(
+            frappe._dict(barcode=row.barcode, posa_uom=row.posa_uom)
+        )
+    return result
 
 
 def get_item_group_condition(pos_profile):

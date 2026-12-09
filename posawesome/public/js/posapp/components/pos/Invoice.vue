@@ -120,6 +120,13 @@
         <v-data-table :headers="items_headers" :items="items" v-model:expanded="expanded" show-expand
           item-value="posa_row_id" class="elevation-1" :items-per-page="itemsPerPage" expand-on-click density="compact"
           hide-default-footer :single-expand="true" @update:expanded="handleExpandedUpdate">
+          <!-- Name Column: item name (with style code) + small barcode below -->
+          <template v-slot:item.item_name="{ item }">
+            <div class="posa-name-cell">
+              <div>{{ item.item_name }}</div>
+              <div v-if="rowBarcode(item)" class="posa-row-barcode">{{ rowBarcode(item) }}</div>
+            </div>
+          </template>
           <!-- Quantity Column Template -->
           <template v-slot:item.qty="{ item }">{{
             formatFloat(item.qty)
@@ -1245,6 +1252,16 @@ autoApplyOffers(availableOffers) {
     },
 
     // Create a new item object with default and calculated fields
+    // Barcode to show under the item name in the cart: the scanned barcode,
+    // else the item's first barcode, else the item code.
+    rowBarcode(item) {
+      if (!item) return "";
+      if (item.barcode) return item.barcode;
+      const list = Array.isArray(item.item_barcode) ? item.item_barcode : [];
+      const first = list.find((b) => b && b.barcode);
+      if (first) return first.barcode;
+      return item.item_code && item.item_code !== item.item_name ? item.item_code : "";
+    },
     get_new_item(item) {
       const new_item = { ...item };
       if (!item.qty) {
@@ -5886,6 +5903,17 @@ this.eventBus.on('remove_individual_offer', (offer) => {
 </script>
 
 <style scoped>
+.posa-name-cell {
+  line-height: 1.25;
+  padding: 2px 0;
+}
+.posa-row-barcode {
+  font-size: 0.72rem;
+  color: #616161;
+  letter-spacing: 0.3px;
+  font-variant-numeric: tabular-nums;
+  margin-top: 1px;
+}
 /* Style for selected checkbox button */
 .v-checkbox-btn.v-selected {
   background-color: #4CAF50 !important;

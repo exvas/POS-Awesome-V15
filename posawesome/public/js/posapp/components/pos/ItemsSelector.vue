@@ -431,6 +431,7 @@ export default {
       new_item.item_barcode.forEach((element) => {
         if (this.search == element.barcode) {
           new_item.uom = element.posa_uom;
+          new_item.barcode = element.barcode;
           match = true;
         }
       });
