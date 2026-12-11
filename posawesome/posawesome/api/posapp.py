@@ -126,6 +126,44 @@ def update_opening_shift_data(data, pos_profile):
     data["stock_settings"].update({"allow_negative_stock": allow_negative_stock})
 
 
+# Above this many items, reading the whole price list is faster than `item_code IN (...)`.
+PRICE_WHOLE_LIST_FROM = 2000
+
+
+def _get_selling_prices(items, price_list, currency, today, customer=None):
+    """Selling prices for get_items, oldest first (later rows win per item and UOM).
+
+    Same rows as the old frappe.get_all call, as plain SQL: with ~27k items that call spent ~2.8 s
+    building and parsing a query holding every item code. For a long item list the whole price
+    list is read instead; prices of items not in the list are never looked up.
+    """
+    only = ""
+    params = {
+        "price_list": price_list,
+        "currency": currency,
+        "today": today,
+        "customer": customer or "",
+    }
+    if len(items) < PRICE_WHOLE_LIST_FROM:
+        only = " AND item_code IN %(items)s"
+        params["items"] = tuple(items) or ("",)
+    return frappe.db.sql(
+        f"""
+        SELECT item_code, price_list_rate, currency, uom
+        FROM `tabItem Price`
+        WHERE price_list = %(price_list)s
+            AND currency = %(currency)s
+            AND selling = 1
+            AND (valid_from IS NULL OR valid_from <= %(today)s)
+            AND (customer IS NULL OR customer = '' OR customer = %(customer)s)
+            AND (valid_upto IS NULL OR valid_upto >= %(today)s){only}
+        ORDER BY valid_from ASC, valid_upto DESC
+        """,
+        params,
+        as_dict=True,
+    )
+
+
 @frappe.whitelist()
 def get_items(
     pos_profile, price_list=None, item_group="", search_value="", customer=None
@@ -228,22 +266,8 @@ def get_items(
 
         if items_data:
             items = [d.item_code for d in items_data]
-            item_prices_data = frappe.get_all(
-                "Item Price",
-                fields=["item_code", "price_list_rate", "currency", "uom"],
-                filters={
-                    "price_list": price_list,
-                    "item_code": ["in", items],
-                    "currency": pos_profile.get("currency"),
-                    "selling": 1,
-                    "valid_from": ["<=", today],
-                    "customer": ["in", ["", None, customer]],
-                },
-                or_filters=[
-                    ["valid_upto", ">=", today],
-                    ["valid_upto", "in", ["", None]],
-                ],
-                order_by="valid_from ASC, valid_upto DESC",
+            item_prices_data = _get_selling_prices(
+                items, price_list, pos_profile.get("currency"), today, customer
             )
 
             item_prices = {}
