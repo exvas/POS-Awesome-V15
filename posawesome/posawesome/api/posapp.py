@@ -300,7 +300,9 @@ def get_stock_availability(item_code, warehouse):
         incoming_rate = sle_valuation_rate or last_incoming_data or 0.0
 
         result = {
-            "actual_qty": qty,
+            "actual_qty": get_ledger_qty_map([item_code], [warehouse]).get(
+                (item_code, warehouse), 0.0
+            ),
             "incoming_rate": incoming_rate,
             "last_incoming_rate": last_incoming_data if last_incoming_data else 0.0,
         }
@@ -312,6 +314,62 @@ def get_stock_availability(item_code, warehouse):
         }
 
     return result
+
+
+def get_ledger_qty_map(item_codes, warehouses):
+    """Return {(item_code, warehouse): qty} computed the way the Stock Balance report does.
+
+    The report adds up `actual_qty` and restarts from `qty_after_transaction` at the
+    last Stock Reconciliation, while Bin / the latest SLE carry the stored running
+    balance. When a repost fails or is blocked by closed books the stored running
+    balance drifts, so the POS reads the ledger itself to stay equal to the report.
+    """
+    if not item_codes or not warehouses:
+        return {}
+
+    rows = frappe.db.sql(
+        """
+        SELECT
+            sle.item_code,
+            sle.warehouse,
+            COALESCE(MAX(reco.qty_after_transaction), 0) + SUM(
+                CASE
+                    WHEN reco.item_code IS NULL
+                        OR (sle.posting_datetime, sle.creation)
+                            > (reco.posting_datetime, reco.creation)
+                    THEN sle.actual_qty
+                    ELSE 0
+                END
+            ) AS qty
+        FROM `tabStock Ledger Entry` sle
+        LEFT JOIN (
+            SELECT item_code, warehouse, posting_datetime, creation, qty_after_transaction
+            FROM (
+                SELECT
+                    s.item_code, s.warehouse, s.posting_datetime, s.creation,
+                    s.qty_after_transaction,
+                    ROW_NUMBER() OVER (
+                        PARTITION BY s.item_code, s.warehouse
+                        ORDER BY s.posting_datetime DESC, s.creation DESC
+                    ) AS rn
+                FROM `tabStock Ledger Entry` s
+                INNER JOIN `tabItem` i ON i.name = s.item_code AND i.has_batch_no = 0
+                WHERE s.voucher_type = 'Stock Reconciliation'
+                    AND s.is_cancelled = 0
+                    AND s.item_code IN %(item_codes)s
+                    AND s.warehouse IN %(warehouses)s
+            ) last_reco
+            WHERE rn = 1
+        ) reco ON reco.item_code = sle.item_code AND reco.warehouse = sle.warehouse
+        WHERE sle.is_cancelled = 0
+            AND sle.item_code IN %(item_codes)s
+            AND sle.warehouse IN %(warehouses)s
+        GROUP BY sle.item_code, sle.warehouse
+        """,
+        {"item_codes": tuple(item_codes), "warehouses": tuple(warehouses)},
+        as_dict=True,
+    )
+    return {(r.item_code, r.warehouse): flt(r.qty) for r in rows}
 
 
 def get_stock_view_columns(pos_profile_name):
@@ -356,15 +414,9 @@ def get_stock_view_map(item_codes, columns):
     if not item_codes or not columns:
         return {}
 
-    bins = frappe.get_all(
-        "Bin",
-        filters={
-            "item_code": ["in", item_codes],
-            "warehouse": ["in", list({c["warehouse"] for c in columns})],
-        },
-        fields=["item_code", "warehouse", "actual_qty"],
+    qty_by_warehouse = get_ledger_qty_map(
+        item_codes, list({c["warehouse"] for c in columns})
     )
-    qty_by_warehouse = {(b.item_code, b.warehouse): flt(b.actual_qty) for b in bins}
     return {
         item_code: {
             c["key"]: qty_by_warehouse.get((item_code, c["warehouse"]), 0.0)
