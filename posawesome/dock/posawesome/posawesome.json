@@ -1,0 +1,47 @@
+{
+ "app": "posawesome",
+ "creation": "2026-12-31 14:59:41.328447",
+ "docstatus": 0,
+ "doctype": "Dock",
+ "idx": 0,
+ "items": [
+  {
+   "added": 0,
+   "hidden": 0,
+   "icon": "store",
+   "link_to": "POS Awesome",
+   "link_type": "Sidebar",
+   "title": "POS Awesome"
+  },
+  {
+   "added": 0,
+   "hidden": 0,
+   "icon": "badge-percent",
+   "link_to": "POS Offers",
+   "link_type": "Sidebar",
+   "title": "POS Offers"
+  },
+  {
+   "added": 0,
+   "hidden": 0,
+   "icon": "warehouse",
+   "link_to": "POS Stock",
+   "link_type": "Sidebar",
+   "title": "POS Stock"
+  },
+  {
+   "added": 0,
+   "hidden": 0,
+   "icon": "settings",
+   "link_to": "POS Setup",
+   "link_type": "Sidebar",
+   "title": "POS Setup"
+  }
+ ],
+ "modified": "2026-12-31 14:59:41.328447",
+ "modified_by": "Administrator",
+ "name": "posawesome",
+ "owner": "Administrator",
+ "standard": 1,
+ "user": ""
+}

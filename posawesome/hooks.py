@@ -14,7 +14,7 @@ add_to_apps_screen = [
         "name": app_name,
         "logo": "/assets/posawesome/icons/desktop_icons/solid/pos_awesome.svg",
         "title": app_title,
-        "route": "/app/pos-awesome",
+        "route": "/desk/pos-awesome/posapp",
     }
 ]
 
