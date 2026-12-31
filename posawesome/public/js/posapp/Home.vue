@@ -31,8 +31,12 @@ export default {
       this.$nextTick(function () {
         $('.page-head').remove();
         $('.navbar.navbar-default.navbar-fixed-top').remove();
-        // Frappe v16 sidebar
-        $('.body-sidebar-container').hide();
+        // Frappe v16 sidebar and icon rail: hidden on the POS page only, back on every other page
+        if (!document.getElementById('posa-full-screen')) {
+          $('head').append(
+            '<style id="posa-full-screen">body[data-route="posapp"] .dock, body[data-route="posapp"] .body-sidebar-container { display: none !important; }</style>'
+          );
+        }
         $('.sticky-top').hide();
       });
     },
